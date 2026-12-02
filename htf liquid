@@ -1,16 +1,15 @@
 //@version=6
-// HTF Liquidity - Every Timeframe
-// Standalone rebuild of the liquidity module from "Bandz Po3 Profiler".
+
+// HTF Liquidity - Every Timeframe (performance-optimised v3)
 // Marks swing highs (BSL) and swing lows (SSL) on exactly these timeframes:
 // 1m, 3m, 5m, 15m, 30m, 1H, 4H, 1D, 1W, 1M (each can be switched off or changed).
 // Default: only the timeframe you have open is plotted. Switch "Plot" to show all enabled ones.
 // Each liquidity level gets a TAP ZONE: the wick-only area between the swing extreme and the
 // highest (BSL) / lowest (SSL) candle BODY seen since the swing. Bodies that close higher shrink
 // the zone, wicks that poke into it are counted as taps. It extends live until the level is swept.
-// A line stops where the level is swept. Same-level liquidity from several timeframes
-// is merged into one label (e.g. "1D · 4H · 1H BSL").
+// Same-level liquidity from several timeframes is merged into one label (e.g. "1D · 4H · 1H BSL").
 indicator("HTF Liquidity - Every Timeframe", shorttitle="HTF Liq", overlay=true,
-     max_lines_count=500, max_labels_count=500, max_boxes_count=500, max_bars_back=2000)
+     max_lines_count=500, max_labels_count=500, max_boxes_count=500, max_bars_back=500)
 
 // =============================================================================
 // SETTINGS
@@ -47,12 +46,13 @@ string sweepBy       = input.string("Wick", "Swept by", options = ["Wick", "Clos
 
 string histMode   = input.string("Full history", "Back data", options = ["Full history", "Recent + dynamic"], tooltip = "Full history: past zones (unswept and swept) up to the History count, swept zones kept faintly visible until the bar that swept them. With Dynamic reveal on, those past zones only appear while price is within the ATR distance. Recent + dynamic: the history count is ignored when Dynamic reveal is off, only the newest few are shown.", group = G3)
 int    histCount  = input.int(50, "History per TF / side", minval = 1, maxval = 100, inline = "hist", group = G3)
-int    histSweptTr = input.int(97, "Swept box transparency %", minval = 0, maxval = 100, inline = "hist", tooltip = "Full history only: transparency of a zone after it has been swept. 100 = invisible.", group = G3)
+int    histSweptTr = input.int(97, "Swept box transparency %", minval = 0, maxval = 100, inline = "hist", tooltip = "Full history only: transparency of a zone after it has been swept. 100 = invisible (and not drawn at all, which is faster).", group = G3)
 int    keepActive = input.int(3, "Always show: newest unswept per TF / side", minval = 1, maxval = 100, tooltip = "The newest unswept levels that are always visible.", group = G3)
 int    keepSwept  = input.int(2, "Swept kept per TF / side", minval = 0, maxval = 100, tooltip = "How many swept (mitigated) levels to keep, newest first. 0 hides swept liquidity. Swept boxes are invisible by default (Mitigated box transparency = 100); lines / labels fade.", group = G3)
 bool   dynReveal  = input.bool(true, "Dynamic reveal (ATR)", inline = "dyn", tooltip = "Zones beyond the newest few (above) stay hidden until price comes within the ATR distance set here, then they appear, swept ones included (back data). They hide again when price moves away. Works with both Back data modes. Off = always show the full list.", group = G3)
 float  revealAtr  = input.float(3.0, "within ATR x", minval = 0.1, maxval = 50.0, step = 0.5, inline = "dyn", group = G3)
 int    atrLen     = input.int(14, "ATR length", minval = 1, maxval = 200, group = G3)
+int    maxDraw    = input.int(150, "Max zones drawn", minval = 20, maxval = 490, tooltip = "Hard cap on drawn objects. Higher timeframes are drawn first. Lower this if you still get the 'takes too long' error.", group = G3)
 bool   mergeSame  = input.bool(true, "Merge same-level labels", group = G3)
 int    extBars    = input.int(5, "Label offset (bars)", minval = 0, maxval = 100, tooltip = "How far past the last bar unswept lines and labels reach.", group = G3)
 string labelMode  = input.string("Off", "Labels", options = ["Off", "Timeframe only", "Timeframe + BSL/SSL"], tooltip = "Off = no text at all (just lines and boxes).", group = G3)
@@ -69,12 +69,12 @@ bool   showBoxBrd = input.bool(true, "Border", inline = "bx1", group = G5)
 bool   boxSwept   = input.bool(true, "Keep mitigated boxes", tooltip = "Mitigated = the level has been swept. Off removes the box completely; on keeps it with the transparency below.", group = G5)
 int    boxSweptTr = input.int(97, "Mitigated box transparency %", minval = 0, maxval = 100, tooltip = "Box fill and border once the level is mitigated. 100 = fully transparent (invisible).", group = G5)
 int    lineSweptTr = input.int(60, "Mitigated line / label transparency %", minval = 0, maxval = 100, tooltip = "Line and label once the level is mitigated. 100 = invisible.", group = G5)
-color  bslBoxCol  = input.color(#ffeb3b, "BSL / SSL box colors", inline = "bx2", group = G5)
+color  bslBoxCol  = input.color(#e91e63, "BSL / SSL box colors", inline = "bx2", group = G5)
 color  sslBoxCol  = input.color(color.rgb(33, 150, 243), "", inline = "bx2", group = G5)
-int    boxFillOp  = input.int(9, "BSL fill opacity %", minval = 0, maxval = 100, inline = "bx3", tooltip = "Opacity (not transparency) of the box background while the level is unswept.", group = G5)
-int    sslFillOp  = input.int(4, "SSL fill opacity %", minval = 0, maxval = 100, inline = "bx3", group = G5)
+int    boxFillOp  = input.int(10, "BSL fill opacity %", minval = 0, maxval = 100, inline = "bx3", tooltip = "Opacity (not transparency) of the box background while the level is unswept.", group = G5)
+int    sslFillOp  = input.int(10, "SSL fill opacity %", minval = 0, maxval = 100, inline = "bx3", tooltip = "Opacity (not transparency) of the box background while the level is unswept.", group = G5)
 int    boxBrdOp   = input.int(0, "BSL border opacity %", minval = 0, maxval = 100, inline = "bx3", group = G5)
-int    sslBrdOp   = input.int(0, "SSL border opacity %", minval = 0, maxval = 100, group = G5)
+int    sslBrdOp   = input.int(0, "SSL border opacity %", minval = 0, maxval = 100, inline = "bx3", group = G5)
 bool   markTiny   = input.bool(true, "Mark small wicks", inline = "bx4", tooltip = "Small wicks (and levels with no wick at all) still get a visible zone: the box is stretched to the minimum height below.", group = G5)
 float  minZoneAtr = input.float(0.1, "Min zone height (ATR x)", minval = 0.0, maxval = 5.0, step = 0.05, inline = "bx4", group = G5)
 bool   groupTaps  = input.bool(true, "Group taps into one zone", inline = "tp1", tooltip = "A newer swing that sits inside an older unswept zone is counted as a tap of that zone instead of getting its own box.", group = G5)
@@ -85,6 +85,16 @@ bool   showLine   = input.bool(false, "Show liquidity lines", group = G5)
 // =============================================================================
 // TYPES & STATE
 // =============================================================================
+type Liq
+    int   lane
+    bool  hi
+    float level
+    int   t
+    int   sweptT
+    float edge
+    int   taps
+    bool  inTap
+
 type Lane
     string tf
     bool   active
@@ -107,23 +117,22 @@ type Lane
     array<int>   lts
     array<int>   hbs
     array<int>   lbs
+    array<Liq>   lq      // this lane's levels (oldest first)
 
-type Liq
-    int   lane
-    bool  hi
-    float level
-    int   t
-    int   sweptT
-    float edge
-    int   taps
-    bool  inTap
+const int LANE_CAP = 200   // stored levels per lane
+const int RB       = 2000  // ring buffer length (>= max replay depth of 1900)
 
 var array<Lane> lanes = array.new<Lane>()
-var array<Liq>  liqs  = array.new<Liq>()
 var array<Liq>  openLiqs = array.new<Liq>()   // unswept levels only (keeps the per-bar sweep check cheap)
 var array<line>  drawnLines  = array.new<line>()
 var array<label> drawnLabels = array.new<label>()
 var array<box>   drawnBoxes  = array.new<box>()
+
+// ring buffers of chart-bar data, so the tap replay reads arrays instead of history series
+var array<float> rbHigh   = array.new_float(RB, na)
+var array<float> rbLow    = array.new_float(RB, na)
+var array<float> rbBodyHi = array.new_float(RB, na)
+var array<float> rbBodyLo = array.new_float(RB, na)
 
 // =============================================================================
 // HELPERS
@@ -157,22 +166,24 @@ txtSz(string choice) =>
         "Large" => size.large
         => size.tiny
 
-addLiq(int laneNo, bool isHi, float lvl, int t, float edge, int xBar) =>
+addLiq(Lane ln, bool isHi, float lvl, int t, float edge, int xBar) =>
     bool dup = false
-    int n = liqs.size()
+    int n = ln.lq.size()
     if n > 0
         for i = math.max(0, n - 12) to n - 1
-            Liq q = liqs.get(i)
-            if q.lane == laneNo and q.hi == isHi and q.t == t
+            Liq q = ln.lq.get(i)
+            if q.hi == isHi and q.t == t
                 dup := true
+                break
     // a swing inside an older unswept zone of the same side is just another tap of that zone
     bool inside = false
-    if groupTaps and not dup and openLiqs.size() > 0
-        for i = 0 to openLiqs.size() - 1
-            Liq z = openLiqs.get(i)
-            if z.lane == laneNo and z.hi == isHi and na(z.sweptT) and z.t < t
+    if groupTaps and not dup and n > 0
+        for i = n - 1 to 0
+            Liq z = ln.lq.get(i)
+            if z.hi == isHi and na(z.sweptT) and z.t < t
                 if isHi ? (lvl <= z.level and lvl >= z.edge) : (lvl >= z.level and lvl <= z.edge)
                     inside := true
+                    break
     if not dup and not inside
         // replay the bars since the swing candle: bodies shrink the zone, wicks that poke in are taps
         float e = edge
@@ -181,11 +192,12 @@ addLiq(int laneNo, bool isHi, float lvl, int t, float edge, int xBar) =>
         int nb = math.min(bar_index - xBar, 1900)
         if nb >= 1
             for k = nb to 1
-                float bo = isHi ? math.max(open[k], close[k]) : math.min(open[k], close[k])
+                int ix = (bar_index - k) % RB
+                float bo = isHi ? rbBodyHi.get(ix) : rbBodyLo.get(ix)
                 if k == nb
                     e := isHi ? math.max(e, bo) : math.min(e, bo)
                 else
-                    bool wi = isHi ? (high[k] > e and bo <= e) : (low[k] < e and bo >= e)
+                    bool wi = isHi ? (rbHigh.get(ix) > e and bo <= e) : (rbLow.get(ix) < e and bo >= e)
                     if wi
                         if not inT
                             tp += 1
@@ -195,11 +207,11 @@ addLiq(int laneNo, bool isHi, float lvl, int t, float edge, int xBar) =>
                         if isHi ? bo > e : bo < e
                             e := bo
         e := isHi ? math.min(e, lvl) : math.max(e, lvl)
-        Liq nq = Liq.new(laneNo, isHi, lvl, t, na, e, tp, inT)
-        liqs.push(nq)
+        Liq nq = Liq.new(ln.no, isHi, lvl, t, na, e, tp, inT)
+        ln.lq.push(nq)
         openLiqs.push(nq)
-        while liqs.size() > 1500
-            Liq old = liqs.shift()
+        while ln.lq.size() > LANE_CAP
+            Liq old = ln.lq.shift()
             if na(old.sweptT)
                 old.sweptT := 1   // retire it from openLiqs
     0
@@ -221,9 +233,9 @@ scanPivots(Lane ln, int s) =>
     float oc = ln.os.get(s)
     float cc = ln.cls.get(s)
     if isHi
-        addLiq(ln.no, true, hc, ln.hts.get(s), math.max(oc, cc), ln.hbs.get(s))
+        addLiq(ln, true, hc, ln.hts.get(s), math.max(oc, cc), ln.hbs.get(s))
     if isLo
-        addLiq(ln.no, false, lc, ln.lts.get(s), math.min(oc, cc), ln.lbs.get(s))
+        addLiq(ln, false, lc, ln.lts.get(s), math.min(oc, cc), ln.lbs.get(s))
     0
 
 // Builds the HTF candle from chart bars. A realtime bar runs once per tick, so a candle is only
@@ -295,7 +307,15 @@ if lanes.size() == 0
         ln.lts := array.new_int()
         ln.hbs := array.new_int()
         ln.lbs := array.new_int()
+        ln.lq := array.new<Liq>()
         lanes.push(ln)
+
+// store this bar in the ring buffers BEFORE any lane is ingested
+int ringIx = bar_index % RB
+rbHigh.set(ringIx, high)
+rbLow.set(ringIx, low)
+rbBodyHi.set(ringIx, math.max(open, close))
+rbBodyLo.set(ringIx, math.min(open, close))
 
 bool ok1  = t1On  and tfValid(t1Tf)
 bool ok2  = t2On  and tfValid(t2Tf)
@@ -324,7 +344,7 @@ for i = 0 to 9
     ingest(lanes.get(i), newFlags.get(i), swingStrength)
 
 // =============================================================================
-// SWEEP DETECTION
+// SWEEP DETECTION (swap-remove: O(1) per removal, order does not matter)
 // =============================================================================
 float sweepHi = sweepBy == "Close" ? close : high
 float sweepLo = sweepBy == "Close" ? close : low
@@ -333,11 +353,12 @@ bool sslSweptNow = false
 int oi = openLiqs.size() - 1
 while oi >= 0
     Liq q = openLiqs.get(oi)
+    bool drop = false
     if not na(q.sweptT)
-        openLiqs.remove(oi)
+        drop := true
     else if time > q.t and (q.hi ? sweepHi > q.level : sweepLo < q.level)
         q.sweptT := time
-        openLiqs.remove(oi)
+        drop := true
         if q.hi
             bslSweptNow := true
         else
@@ -354,6 +375,10 @@ while oi >= 0
             q.inTap := false
             if q.hi ? bodyEx > q.edge : bodyEx < q.edge
                 q.edge := bodyEx
+    if drop
+        Liq lastQ = openLiqs.pop()
+        if oi < openLiqs.size()
+            openLiqs.set(oi, lastQ)
     oi -= 1
 
 // =============================================================================
@@ -377,82 +402,100 @@ render() =>
     int nL = lanes.size()
     array<int> actCnt = array.new_int(nL * 2, 0)
     array<int> swCnt  = array.new_int(nL * 2, 0)
+    // merged-label bookkeeping (hash map instead of a nested scan)
+    map<string, int> mIdx = map.new<string, int>()
     array<float>  mLvl = array.new_float()
-    array<int>    mSide = array.new_int()
-    array<int>    mSw = array.new_int()
     array<string> mTfs = array.new_string()
     array<label>  mLbl = array.new<label>()
     string sty = lineSty == "Dashed" ? line.style_dashed : lineSty == "Dotted" ? line.style_dotted : line.style_solid
     string sz = txtSz(txtSize)
+    float tick2 = syminfo.mintick * 2
+    float minTick = syminfo.mintick
+    float atrSafe = nz(atrV)
+    int drawn = 0
 
-    if liqs.size() > 0
-        // highest timeframe first, so merged labels lead with the biggest timeframe
-        for li = nL - 1 to 0
-            Lane ln = lanes.get(li)
-            if ln.active
-                string tfTxt = fmtTf(ln.tf)
-                for qi = liqs.size() - 1 to 0
-                    Liq q = liqs.get(qi)
-                    if q.lane == li
-                        int slot = li * 2 + (q.hi ? 0 : 1)
-                        bool swept = not na(q.sweptT)
-                        // distance from price to the zone (0 when price is inside it)
-                        float zLo = math.min(q.level, q.edge)
-                        float zHi = math.max(q.level, q.edge)
-                        float zDist = close < zLo ? zLo - close : close > zHi ? close - zHi : 0.0
-                        bool near = dynReveal and not na(atrV) and zDist <= atrV * revealAtr
-                        int cntNow = swept ? swCnt.get(slot) : actCnt.get(slot)
-                        bool inLimit = dynReveal ? (cntNow < (swept ? keepSwept : keepActive) or (near and cntNow < histCount)) : cntNow < (swept ? swLim : actLim)
-                        bool allowed = inLimit and drawnLines.size() < 490 and drawnBoxes.size() < 490 and drawnLabels.size() < 490
-                        if allowed
-                            if swept
-                                swCnt.set(slot, swCnt.get(slot) + 1)
-                            else
-                                actCnt.set(slot, actCnt.get(slot) + 1)
-                            int endT = swept ? q.sweptT : time + chartMs * extBars
-                            color base = q.hi ? bslCol : sslCol
-                            color c = swept ? color.new(base, lineSweptTr) : base
-                            // label text uses the box colors
-                            color txtBase = q.hi ? bslBoxCol : sslBoxCol
-                            color tc = swept ? color.new(txtBase, lineSweptTr) : txtBase
-                            int w = not widthByTf ? 1 : ln.sec >= 86400 ? 3 : ln.sec >= 14400 ? 2 : 1
-                            if showLine
-                                drawnLines.push(line.new(q.t, q.level, endT, q.level, xloc = xloc.bar_time, color = c, style = sty, width = w))
-                            // wick box: extreme -> body edge, live to the right until swept
-                            float wickH = math.abs(q.level - q.edge)
-                            float minH = markTiny ? math.max(syminfo.mintick, nz(atrV) * minZoneAtr) : 0.0
-                            float zoneH = math.max(wickH, minH)
-                            if capAtr > 0 and not na(atrV)
-                                zoneH := math.min(zoneH, math.max(syminfo.mintick, atrV * capAtr))
+    // highest timeframe first, so merged labels lead with the biggest timeframe
+    // and the drawing budget goes to the higher timeframes first
+    for li = nL - 1 to 0
+        Lane ln = lanes.get(li)
+        if ln.active and ln.lq.size() > 0 and drawn < maxDraw
+            string tfTxt = fmtTf(ln.tf)
+            int w = not widthByTf ? 1 : ln.sec >= 86400 ? 3 : ln.sec >= 14400 ? 2 : 1
+            for qi = ln.lq.size() - 1 to 0
+                if drawn >= maxDraw
+                    break
+                Liq q = ln.lq.get(qi)
+                int slot = li * 2 + (q.hi ? 0 : 1)
+                bool swept = not na(q.sweptT)
+                // distance from price to the zone (0 when price is inside it)
+                float zLo = math.min(q.level, q.edge)
+                float zHi = math.max(q.level, q.edge)
+                float zDist = close < zLo ? zLo - close : close > zHi ? close - zHi : 0.0
+                bool near = dynReveal and not na(atrV) and zDist <= atrV * revealAtr
+                int cntNow = swept ? swCnt.get(slot) : actCnt.get(slot)
+                bool inLimit = dynReveal ? (cntNow < (swept ? keepSwept : keepActive) or (near and cntNow < histCount)) : cntNow < (swept ? swLim : actLim)
+
+                if inLimit
+                    if swept
+                        swCnt.set(slot, swCnt.get(slot) + 1)
+                    else
+                        actCnt.set(slot, actCnt.get(slot) + 1)
+
+                    int endT = swept ? q.sweptT : time + chartMs * extBars
+                    color base = q.hi ? bslCol : sslCol
+                    color c = swept ? color.new(base, lineSweptTr) : base
+                    // label text uses the box colors
+                    color txtBase = q.hi ? bslBoxCol : sslBoxCol
+                    color tc = swept ? color.new(txtBase, lineSweptTr) : txtBase
+
+                    // skip objects that would be completely invisible
+                    if showLine and (not swept or lineSweptTr < 100)
+                        drawnLines.push(line.new(q.t, q.level, endT, q.level, xloc = xloc.bar_time, color = c, style = sty, width = w))
+                        drawn += 1
+
+                    // wick box: extreme -> body edge, live to the right until swept
+                    bool boxVisible = showBox and (not swept or ((boxSwept or fullHist) and swTr < 100))
+                    if boxVisible and not na(q.edge)
+                        float wickH = math.abs(q.level - q.edge)
+                        float minH = markTiny ? math.max(minTick, atrSafe * minZoneAtr) : 0.0
+                        float zoneH = math.max(wickH, minH)
+                        if capAtr > 0 and not na(atrV)
+                            zoneH := math.min(zoneH, math.max(minTick, atrV * capAtr))
+                        if zoneH > 0
                             string tapTxt = showTaps and not swept and q.taps > 0 ? str.tostring(q.taps) + "x" : ""
-                            if showBox and (not swept or boxSwept or fullHist) and not na(q.edge) and zoneH > 0
-                                color bc = q.hi ? bslBoxCol : sslBoxCol
-                                color bgc = color.new(bc, swept ? swTr : 100 - (q.hi ? boxFillOp : sslFillOp))
-                                color brd = showBoxBrd ? color.new(bc, swept ? swTr : 100 - (q.hi ? boxBrdOp : sslBrdOp)) : color.new(bc, 100)
-                                drawnBoxes.push(box.new(q.t, q.hi ? q.level : q.level + zoneH, endT, q.hi ? q.level - zoneH : q.level, xloc = xloc.bar_time, bgcolor = bgc, border_color = brd, border_width = 1, text = tapTxt, text_color = tc, text_size = size.tiny, text_halign = text.align_right, text_valign = text.align_center))
+                            color bc = q.hi ? bslBoxCol : sslBoxCol
+                            color bgc = color.new(bc, swept ? swTr : 100 - (q.hi ? boxFillOp : sslFillOp))
+                            color brd = showBoxBrd ? color.new(bc, swept ? swTr : 100 - (q.hi ? boxBrdOp : sslBrdOp)) : color.new(bc, 100)
+                            drawnBoxes.push(box.new(q.t, q.hi ? q.level : q.level + zoneH, endT, q.hi ? q.level - zoneH : q.level, xloc = xloc.bar_time, bgcolor = bgc, border_color = brd, border_width = 1, text = tapTxt, text_color = tc, text_size = size.tiny, text_halign = text.align_right, text_valign = text.align_center))
+                            drawn += 1
 
-                            if labelMode != "Off"
-                                int swKey = swept ? q.sweptT : 0
-                                int side = q.hi ? 1 : 0
-                                string sfx = q.hi ? "BSL" : "SSL"
-                                int m = -1
-                                if mergeSame and mLvl.size() > 0
-                                    for k = 0 to mLvl.size() - 1
-                                        if mSide.get(k) == side and mSw.get(k) == swKey and math.abs(mLvl.get(k) - q.level) <= syminfo.mintick * 2
-                                            m := k
-                                if m >= 0
-                                    if true
-                                        mTfs.set(m, mTfs.get(m) + " · " + tfTxt)
-                                        label.set_text(mLbl.get(m), mTfs.get(m) + (labelMode == "Timeframe only" ? "" : " " + sfx))
-                                else
-                                    string txt = labelMode == "Timeframe only" ? tfTxt : tfTxt + " " + sfx
-                                    label lb = label.new(endT, q.level, txt, xloc = xloc.bar_time, style = label.style_label_left, color = color.new(color.white, 100), textcolor = tc, size = sz)
-                                    drawnLabels.push(lb)
-                                    mLvl.push(q.level)
-                                    mSide.push(side)
-                                    mSw.push(swKey)
-                                    mTfs.push(tfTxt)
-                                    mLbl.push(lb)
+                    if labelMode != "Off" and (not swept or lineSweptTr < 100)
+                        int swKey = swept ? q.sweptT : 0
+                        int side = q.hi ? 1 : 0
+                        string sfx = q.hi ? "BSL" : "SSL"
+                        int bucket = int(math.round(q.level / tick2))
+                        string pre = str.tostring(side) + "_" + str.tostring(swKey) + "_"
+                        int m = -1
+                        if mergeSame and mLvl.size() > 0
+                            for d = -1 to 1
+                                string key = pre + str.tostring(bucket + d)
+                                if mIdx.contains(key)
+                                    int k = mIdx.get(key)
+                                    if math.abs(mLvl.get(k) - q.level) <= tick2
+                                        m := k
+                                        break
+                        if m >= 0
+                            mTfs.set(m, mTfs.get(m) + " · " + tfTxt)
+                            label.set_text(mLbl.get(m), mTfs.get(m) + (labelMode == "Timeframe only" ? "" : " " + sfx))
+                        else
+                            string txt = labelMode == "Timeframe only" ? tfTxt : tfTxt + " " + sfx
+                            label lb = label.new(endT, q.level, txt, xloc = xloc.bar_time, style = label.style_label_left, color = color.new(color.white, 100), textcolor = tc, size = sz)
+                            drawnLabels.push(lb)
+                            drawn += 1
+                            mIdx.put(pre + str.tostring(bucket), mLvl.size())
+                            mLvl.push(q.level)
+                            mTfs.push(tfTxt)
+                            mLbl.push(lb)
     0
 
 if barstate.islast
